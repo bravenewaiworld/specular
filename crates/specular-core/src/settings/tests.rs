@@ -431,6 +431,6 @@ fn games_with_settings_are_found_from_their_files() {
 fn what_depends_on_the_core_is_said_for_each_core() {
     let decls = declarations(&crate::library::builtin_systems());
     let help = |key| decls.iter().find(|d| d.key == key).unwrap().help;
-    assert!(help(builtin::CPU_MIN).ends_with("Automatic starts at 1800 MHz for SwanStation; the speed the system chooses for the others."), "{}", help(builtin::CPU_MIN));
-    assert!(help(builtin::AUTOSAVE).ends_with("Core default is At pauses for SwanStation; Every 10 s for the others."), "{}", help(builtin::AUTOSAVE));
+    assert!(help(builtin::CPU_MIN).ends_with("Automatic starts at 1800 MHz for melonDS DS; 1800 MHz for SwanStation; the speed the system chooses for the others."), "{}", help(builtin::CPU_MIN));
+    assert!(help(builtin::AUTOSAVE).ends_with("Core default is At pauses for melonDS DS; At pauses for SwanStation; Every 10 s for the others."), "{}", help(builtin::AUTOSAVE));
 }

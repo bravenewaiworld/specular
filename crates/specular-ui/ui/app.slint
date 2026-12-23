@@ -55,8 +55,8 @@ export struct RowData {
 export struct Hint { button: string, label: string }
 
 // What the splash says about the core running a game that is starting ("" for what isn't known),
-// and the hint for the button that opens the game's menu.
-export struct SplashText { core: string, copyright: string, url: string, menu: Hint }
+// and hints for the buttons that do something beside the game: open its menu, switch screens.
+export struct SplashText { core: string, copyright: string, url: string, hints: [Hint] }
 
 // The focus plate: sharp top corners, rounded bottom ones (like the device's case), a chamfer
 // highlight along the top and the focus colour along its left edge.
@@ -119,10 +119,9 @@ component SplashPlate inherits RaisedPlate {
         Text { text: "Powered by " + text.core; horizontal-alignment: center; overflow: elide; font-size: Theme.secondary; font-weight: 500; color: Theme.fg; }
         if text.copyright != "" : Text { text: text.copyright; horizontal-alignment: center; overflow: elide; font-size: Theme.caption; color: Theme.dim; }
         if text.url != "" : Text { text: text.url; horizontal-alignment: center; overflow: elide; font-family: Theme.mono; font-size: Theme.caption; color: Theme.dim; }
-        // What opens the game's menu, once it plays (hidden on a device with no Menu button).
-        if text.menu.button != "" : HorizontalLayout {
-            alignment: center; padding-top: 10px * Theme.u;
-            HintView { hint: text.menu; }
+        if text.hints.length > 0 : HorizontalLayout {
+            alignment: center; padding-top: 10px * Theme.u; spacing: 28px * Theme.u;
+            for hint in text.hints : HintView { hint: hint; }
         }
     }
 }

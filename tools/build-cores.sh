@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build the libretro cores Specular runs: mGBA (GB, GBC, GBA), Nestopia (NES) and SwanStation (PS1).
+# Build the libretro cores Specular runs: mGBA (GB, GBC, GBA), Nestopia (NES), SwanStation
+# (PS1) and melonDS DS (Nintendo DS).
 # Run by the Makefile's `cores`.
 # Usage: build-cores.sh <out-dir>
 # From the environment: CROSS_COMPILE, the device's compiler prefix (empty: this PC's compiler),
@@ -58,3 +59,13 @@ cmake -S "$OUT/src/swanstation" -B "$OUT/build/swanstation" -DCMAKE_BUILD_TYPE=R
 	-DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_FLAGS="${CORE_CFLAGS:-}" -DCMAKE_CXX_FLAGS="${CORE_CFLAGS:-}" >/dev/null
 cmake --build "$OUT/build/swanstation" --target swanstation_libretro -j"$(nproc)" >/dev/null
 cp "$OUT/build/swanstation/swanstation_libretro.so" "$OUT/"
+
+# melonDS DS (GPL-3.0-or-later): CMake, which also fetches the libraries it uses into the build
+# folder, at the commits its source names; melonDS itself it names by branch, so that is pinned
+# here (update both together). Only its software renderer is built, as for SwanStation.
+patched_src melondsds https://github.com/JesseTG/melonds-ds.git f394adbacb5722ee97c1b37c8064da9a25818310
+cmake -S "$OUT/src/melondsds" -B "$OUT/build/melondsds" -DCMAKE_BUILD_TYPE=Release ${CMAKE_CROSS:-} \
+	-DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_C_FLAGS="${CORE_CFLAGS:-}" -DCMAKE_CXX_FLAGS="${CORE_CFLAGS:-}" \
+	-DMELONDS_REPOSITORY_TAG=16f127dbb587a73371827ce79689c5d237c4b59b -DENABLE_OPENGL=OFF >/dev/null
+cmake --build "$OUT/build/melondsds" --target melondsds_libretro -j"$(nproc)" >/dev/null
+cp "$OUT/build/melondsds/src/libretro/melondsds_libretro.so" "$OUT/"

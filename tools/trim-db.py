@@ -31,6 +31,7 @@ SYSTEMS = {
     "gb": "no-intro/Nintendo - Game Boy.dat",
     "gbc": "no-intro/Nintendo - Game Boy Color.dat",
     "gba": "no-intro/Nintendo - Game Boy Advance.dat",
+    "nds": "no-intro/Nintendo - Nintendo DS.dat",
     "nes": "no-intro/Nintendo - Nintendo Entertainment System.dat",
     "snes": "no-intro/Nintendo - Super Nintendo Entertainment System.dat",
     "md": "no-intro/Sega - Mega Drive - Genesis.dat",

@@ -60,7 +60,7 @@ pub struct SystemDecl {
 }
 ```
 
-Built in: GB, GBC and GBA (with mGBA), NES (Nestopia), PS1 (SwanStation), and SNES and Mega Drive (no core of Specular's yet; a core on the card can serve them). The library is scanned with the systems that have a core, which the cores on the card can change: they are looked for before each scan, and a change in `cores/` leads to a scan too. PS1 discs are listed by their `.cue`, `.chd`, `.pbp` or `.m3u`.
+Built in: GB, GBC and GBA (with mGBA), Nintendo DS (melonDS DS), NES (Nestopia), PS1 (SwanStation), and SNES and Mega Drive (no core of Specular's yet; a core on the card can serve them). The library is scanned with the systems that have a core, which the cores on the card can change: they are looked for before each scan, and a change in `cores/` leads to a scan too. PS1 discs are listed by their `.cue`, `.chd`, `.pbp` or `.m3u`.
 
 ### Search
 

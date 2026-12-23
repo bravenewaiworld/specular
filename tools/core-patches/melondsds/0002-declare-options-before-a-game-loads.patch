@@ -1,0 +1,26 @@
+diff --git a/src/libretro/core/core.hpp b/src/libretro/core/core.hpp
+index bb52319..992c3bf 100644
+--- a/src/libretro/core/core.hpp
++++ b/src/libretro/core/core.hpp
+@@ -81,6 +81,7 @@ namespace MelonDsDs {
+         bool Unserialize(std::span<const std::byte> data) noexcept;
+         void CheatReset() noexcept;
+         void CheatSet(unsigned index, bool enabled, std::string_view code) noexcept;
++        void DeclareOptions() noexcept { RegisterCoreOptions(Config); }
+         bool LoadGame(unsigned type, std::span<const retro_game_info> game) noexcept;
+         void UnloadGame() noexcept;
+         std::byte* GetMemoryData(unsigned id) noexcept;
+diff --git a/src/libretro/libretro.cpp b/src/libretro/libretro.cpp
+index b56f23a..929c827 100644
+--- a/src/libretro/libretro.cpp
++++ b/src/libretro/libretro.cpp
+@@ -79,6 +79,9 @@ PUBLIC_SYMBOL void retro_init(void) {
+     memset(MelonDsDs::CoreStateBuffer.data(), 0, MelonDsDs::CoreStateBuffer.size());
+     new(&MelonDsDs::CoreStateBuffer) MelonDsDs::CoreState(); // placement-new the CoreState
+     retro_assert(MelonDsDs::Core.IsInitialized());
++
++    // Specular: declared here too, not only as a game loads, so that `make cores` can list them.
++    MelonDsDs::Core.DeclareOptions();
+ }
+ 
+ PUBLIC_SYMBOL bool retro_load_game(const struct retro_game_info *info) {

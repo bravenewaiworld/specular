@@ -64,9 +64,10 @@ fn bios(systems: &[SystemDecl]) -> String {
         let optional = c.user.map_or(&[][..], |u| &u.optional_bios[..]);
         if c.bios.is_empty() && optional.is_empty() { t.item("Needs none."); }
         for b in c.bios {
-            let (files, it) = if b.files.len() > 1 { (format!("one of {}", b.files.join(", ")), "one") } else { (b.files.join(", "), "it") };
+            let (files, it) = (b.which(), match b.files.len() { 1 => "it", _ if b.all => "them", _ => "one" });
             t.item(&match b.fallback {
-                Some(f) => format!("{} use {files}. Without {it}, {} uses its built-in {f} instead, which may not run every game.", b.games, c.name),
+                Some(f) => format!("{} use {files}. Without {it}, {} uses its built-in {f} instead, which may not run every game{}.", b.games, c.name,
+                    b.real_only.map_or(String::new(), |(_, why)| format!("; a game can't start on it if {why}"))),
                 None => format!("{} need {files}. Without {it}, they don't start.", b.games),
             });
         }

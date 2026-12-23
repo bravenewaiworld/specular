@@ -159,6 +159,7 @@ impl Playing {
             option_list: core.user.is_none().then(|| specular_core::settings::core_options::list(core)),
             rom_by_path: core.rom_by_path,
             controller: core.controller,
+            select_start: core.select_start.filter(|_| !r.profile.menu_chord).map(|a| a.button),
             record: Some(record.clone()),
             states_restore_save: core.states_restore_save,
             bios: bios.map(str::to_owned),

@@ -129,6 +129,7 @@ impl Device for Mainline {
             refresh_hz: self.shown.lock().unwrap().refresh_hz,
             buttons: self.board.buttons,
             labels: if self.board.menu_chord { &[(Button::Menu, "SELECT+START")] } else { &[] },
+            menu_chord: self.board.menu_chord,
             leds: &[],
         }
     }

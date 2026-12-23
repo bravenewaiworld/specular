@@ -65,6 +65,8 @@ Completed:
  - Cores added to the SD card (`cores/<name>_libretro.so` with its `.info`, as the libretro buildbot ships them) for the systems Specular has: the SNES and Mega Drive appear once one serves them, and a "Core" setting per system and per game chooses where there are several (Specular's own by default). Their options are learned at their first game, and are settings from then on (relearned when the core is replaced). A core without an `.info`, for no system Specular has, or built for another processor is turned away with why, in the log, on Settings → Cores and among what needs attention on home. Their splash shows their `.info`'s name, authors and licence; their battery saves are protected as if their states restore save memory
 
 TODO:
+ - Nintendo DS games, on melonDS DS (its software renderer, no BIOS files needed unless the game's file is encrypted, which Specular says): one screen at a time, Select + Start switching (R3 where those are the Menu button) (built, and checked on the PC with a generated ROM only; left: commercial games, and on the Brick its speed, memory and the CPU minimum it needs)
+ - The DS's touch screen, without which many of its games can't be played
  - The question before resuming an autosave made on another BIOS, checked on the Brick with a real game (only the tests have tried it)
  - The OpenBIOS halt notice with a real game (only a generated disc has been tried: Symphony of the Night and Metal Gear Solid run on OpenBIOS)
  - The CPU minimum, checked on the Brick (start at 1.8 GHz, the system's default in the game menu and after quitting, `power.cpu_min` off per system, none for NES; PS1 games at 60 fps; a game without a start level going to 1.2 GHz after two misses; the frame statistics' second line). Left:

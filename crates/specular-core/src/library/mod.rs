@@ -6,6 +6,7 @@
 //! Symbolic links are not followed.
 
 mod names;
+mod nds;
 pub mod saves;
 mod search;
 pub mod user_cores;
@@ -17,7 +18,8 @@ use std::path::{Path, PathBuf};
 pub use names::{display_title, index_letter, sort_key};
 pub use search::search;
 
-use crate::settings::core_options::{mgba, nestopia, swanstation};
+use crate::input::Button;
+use crate::settings::core_options::{melondsds, mgba, nestopia, swanstation};
 
 /// An emulated system and the files that hold its games.
 #[derive(Clone, Debug)]
@@ -75,6 +77,10 @@ pub struct CoreDecl {
     /// The libretro device for player 1's port, where the core's default lacks something Specular
     /// uses (`LaunchSpec::controller` in specular-runtime); None: its default.
     pub controller: Option<u32>,
+    /// What Select and Start pressed together do in its games; None: nothing of Specular's, the
+    /// game gets both. Not on a device whose Menu button they are (`DeviceProfile::menu_chord`),
+    /// where only the action's own button does it.
+    pub select_start: Option<CoreAction>,
     /// Its save states hold the save memory too, so loading one rolls the battery save back (see
     /// `LaunchSpec::states_restore_save` in specular-runtime).
     pub states_restore_save: bool,
@@ -92,6 +98,15 @@ pub struct CoreDecl {
     /// A native core (docs/native-cores.md): a program of its own that comes in each game's
     /// package, not a libretro library; `library` is then only its id.
     pub native: bool,
+}
+
+/// Something a core itself does, rather than the game, when a button is pressed.
+#[derive(Clone, Copy, Debug)]
+pub struct CoreAction {
+    /// The button the core does it for.
+    pub button: Button,
+    /// What it does, for a hint on the splash.
+    pub label: &'static str,
 }
 
 /// What the player is told when they ask a native core for a save state, which none supports yet.
@@ -116,12 +131,17 @@ pub struct Bios {
     pub games: &'static str,
     /// Their extensions; empty for all of the core's games.
     pub extensions: &'static [&'static str],
-    /// The file names the core looks for, in lower case; any one of them will do. A name with a
-    /// folder in it ("dc/dc_boot.bin") is looked for as it is.
+    /// The file names the core looks for, in lower case; any one of them will do, unless `all`. A
+    /// name with a folder in it ("dc/dc_boot.bin") is looked for as it is.
     pub files: &'static [&'static str],
+    /// Whether it needs every one of `files`.
+    pub all: bool,
     /// The name of the core's own stand-in, built into it, that it runs those games on when none
     /// is there (e.g. "OpenBIOS"); None if they can't start without.
     pub fallback: Option<&'static str>,
+    /// Some of those games can't run on the stand-in: whether the one at this path is such a game,
+    /// and why, for the player ("its file is encrypted").
+    pub real_only: Option<(fn(&Path) -> bool, &'static str)>,
 }
 
 /// What `CoreDecl::starts_on` gives for a BIOS file from `bios/` (so no stand-in may be named
@@ -130,8 +150,8 @@ pub struct Bios {
 pub const BIOS_FILE: &str = "file";
 
 impl CoreDecl {
-    /// Checks that `bios_dir` holds a BIOS file the game at `rom` needs (see `bios_for`), logging
-    /// what was looked for when none is there. Err: why the game can't start, for the player.
+    /// Checks that `bios_dir` holds the BIOS files the game at `rom` needs (see `bios_for`), logging
+    /// what was looked for when they aren't there. Err: why the game can't start, for the player.
     pub fn check_bios(&self, rom: &Path, extensions: &[&str], bios_dir: &Path) -> Result<(), String> {
         for (b, found) in self.bios_for(rom, extensions, bios_dir) {
             if found { continue; }
@@ -139,6 +159,9 @@ impl CoreDecl {
             eprintln!("game: no BIOS for {} in {} (looked for {files}){}", b.games, bios_dir.display(),
                 b.fallback.map_or(String::new(), |f| format!("; {} uses its built-in {f}", self.name)));
             if b.fallback.is_none() { return Err(format!("{} need {} in bios/ on the SD card.", b.games, b.which())); }
+            if let Some((_, why)) = b.real_only.filter(|(is_one, _)| is_one(rom)) {
+                return Err(format!("This game needs {} in bios/ on the SD card, as {why}.", b.which()));
+            }
         }
         Ok(())
     }
@@ -150,8 +173,8 @@ impl CoreDecl {
         self.bios_for(rom, extensions, bios_dir).into_iter().find_map(|(b, found)| b.fallback.map(|f| if found { BIOS_FILE } else { f }))
     }
 
-    /// The core's `Bios` entries the game at `rom` uses, each with whether `bios_dir` has one of
-    /// its files. File names are matched ignoring case, as FAT cards do. In a zip, the game is the
+    /// The core's `Bios` entries the game at `rom` uses, each with whether `bios_dir` has the
+    /// files it needs. File names are matched ignoring case, as FAT cards do. In a zip, the game is the
     /// first file with one of `extensions` (its system's, which should be its core's, as the
     /// runtime unzips by those).
     fn bios_for(&self, rom: &Path, extensions: &[&str], bios_dir: &Path) -> Vec<(&'static Bios, bool)> {
@@ -162,7 +185,10 @@ impl CoreDecl {
         let present: HashSet<String> = std::fs::read_dir(bios_dir).into_iter().flatten().flatten()
             .filter_map(|e| e.file_name().to_str().map(str::to_lowercase)).collect();
         self.bios.iter().filter(|b| b.extensions.is_empty() || b.extensions.contains(&ext.as_str()))
-            .map(|b| (b, b.files.iter().any(|f| present.contains(*f) || (f.contains('/') && bios_dir.join(f).is_file()))))
+            .map(|b| {
+                let there = |f: &&str| present.contains(*f) || (f.contains('/') && bios_dir.join(f).is_file());
+                (b, if b.all { b.files.iter().all(there) } else { b.files.iter().any(there) })
+            })
             .collect()
     }
 
@@ -179,10 +205,11 @@ impl CoreDecl {
 }
 
 impl Bios {
-    /// Its files, for the player: "disksys.rom", or "one of a.bin, b.bin".
-    fn which(&self) -> String {
+    /// Its files, for the player: "disksys.rom", "one of a.bin, b.bin", or "all of a.bin, b.bin".
+    pub fn which(&self) -> String {
         let files = self.files.join(", ");
-        if self.files.len() > 1 { format!("one of {files}") } else { files }
+        if self.files.len() == 1 { return files; }
+        format!("{} of {files}", if self.all { "all" } else { "one" })
     }
 }
 
@@ -204,7 +231,7 @@ impl CoreDecl {
 const MGBA: &CoreDecl = &CoreDecl {
     name: "mGBA", library: "mgba_libretro", options: mgba::LIST,
     defaults: &[(mgba::IDLE_OPTIMIZATION, mgba::idle_optimization::REMOVE_KNOWN)], rom_by_path: true,
-    controller: None, states_restore_save: false, cpu_start: None, autosave: Autosave::Every10s, bios: &[], user: None, native: false,
+    controller: None, select_start: None, states_restore_save: false, cpu_start: None, autosave: Autosave::Every10s, bios: &[], user: None, native: false,
 };
 
 /// Nestopia, for the NES and the Famicom Disk System. Its NTSC filter is off: it widens the
@@ -213,8 +240,8 @@ const MGBA: &CoreDecl = &CoreDecl {
 const NESTOPIA: &CoreDecl = &CoreDecl {
     name: "Nestopia", library: "nestopia_libretro", options: nestopia::LIST,
     defaults: &[(nestopia::BLARGG_NTSC_FILTER, nestopia::blargg_ntsc_filter::DISABLED)], rom_by_path: false,
-    controller: None, states_restore_save: true, cpu_start: None, autosave: Autosave::Every10s,
-    bios: &[Bios { games: "Famicom Disk System games", extensions: &["fds"], files: &["disksys.rom"], fallback: None }], user: None, native: false,
+    controller: None, select_start: None, states_restore_save: true, cpu_start: None, autosave: Autosave::Every10s,
+    bios: &[Bios { games: "Famicom Disk System games", extensions: &["fds"], files: &["disksys.rom"], all: false, fallback: None, real_only: None }], user: None, native: false,
 };
 
 /// SwanStation, for the PS1, with its software renderer (the hardware ones need a GL context
@@ -231,9 +258,35 @@ const NESTOPIA: &CoreDecl = &CoreDecl {
 const SWANSTATION: &CoreDecl = &CoreDecl {
     name: "SwanStation", library: "swanstation_libretro", options: swanstation::LIST,
     defaults: &[(swanstation::GPU_RENDERER, swanstation::gpu_renderer::SOFTWARE)], rom_by_path: false,
-    controller: Some(PS_DUALSHOCK), states_restore_save: true, cpu_start: Some(1800), autosave: Autosave::AtPauses,
+    controller: Some(PS_DUALSHOCK), select_start: None, states_restore_save: true, cpu_start: Some(1800), autosave: Autosave::AtPauses,
     bios: &[Bios { games: "PlayStation games", extensions: &[],
-        files: &["scph5500.bin", "scph5501.bin", "scph5502.bin", "psxonpsp660.bin", "ps1_rom.bin"], fallback: Some("OpenBIOS") }], user: None, native: false,
+        files: &["scph5500.bin", "scph5501.bin", "scph5502.bin", "psxonpsp660.bin", "ps1_rom.bin"], all: false, fallback: Some("OpenBIOS"), real_only: None }], user: None, native: false,
+};
+
+/// melonDS DS, for the Nintendo DS, with its software renderer (built without the others, which
+/// need a GL context). Without the console's BIOS and firmware files it uses its own (FreeBIOS),
+/// which can't decrypt the games that need it (`nds::encrypted`). It shows one screen at a time,
+/// the top one first, and changes screens on R3 (`Button::F2`), which Select + Start press too. The
+/// touch screen isn't simulated: its default would let R2 and the right stick touch it, so it is
+/// set to follow a pointer, which Specular never reports. Without its virtual SD card for homebrew,
+/// which would put a 4 GB image in `bios/`. It gets only the ROM's path, and our build
+/// (tools/core-patches/melondsds) maps that file rather than keeping a second copy of a game of up
+/// to 512 MB. Its states hold the save memory, and are too large (docs/runtime.md, Findings) to
+/// make during play. Its CPU start level is SwanStation's: not measured on a device yet.
+const MELONDS_DS: &CoreDecl = &CoreDecl {
+    name: "melonDS DS", library: "melondsds_libretro", options: melondsds::LIST,
+    defaults: &[
+        (melondsds::MELONDS_NUMBER_OF_SCREEN_LAYOUTS, "2"),
+        (melondsds::MELONDS_SCREEN_LAYOUT1, melondsds::melonds_screen_layout1::TOP),
+        (melondsds::MELONDS_SCREEN_LAYOUT2, melondsds::melonds_screen_layout2::BOTTOM),
+        (melondsds::MELONDS_TOUCH_MODE, melondsds::melonds_touch_mode::TOUCH),
+        (melondsds::MELONDS_SHOW_CURSOR, melondsds::melonds_show_cursor::DISABLED),
+        (melondsds::MELONDS_HOMEBREW_SDCARD, melondsds::melonds_homebrew_sdcard::DISABLED),
+    ],
+    rom_by_path: true, controller: None, select_start: Some(CoreAction { button: Button::F2, label: "Switch screens" }),
+    states_restore_save: true, cpu_start: Some(1800), autosave: Autosave::AtPauses,
+    bios: &[Bios { games: "Nintendo DS games", extensions: &[], files: &["bios7.bin", "bios9.bin", "firmware.bin"], all: true,
+        fallback: Some("FreeBIOS"), real_only: Some((nds::encrypted, "its file is encrypted")) }], user: None, native: false,
 };
 
 /// Tesseract, for the GameCube: each game is recompiled on a PC into a package (`.tesseract`) that
@@ -241,7 +294,7 @@ const SWANSTATION: &CoreDecl = &CoreDecl {
 /// and no save states; the game's own memory card is its save.
 const TESSERACT: &CoreDecl = &CoreDecl {
     name: "Tesseract", library: "tesseract", options: r#"{"options":[]}"#, defaults: &[], rom_by_path: true,
-    controller: None, states_restore_save: false, cpu_start: None, autosave: Autosave::AtPauses, bios: &[], user: None, native: true,
+    controller: None, select_start: None, states_restore_save: false, cpu_start: None, autosave: Autosave::AtPauses, bios: &[], user: None, native: true,
 };
 
 /// SwanStation's device ID for a DualShock: libretro's `RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)`.
@@ -257,8 +310,8 @@ pub fn cores(systems: &[SystemDecl]) -> Vec<&'static CoreDecl> {
 /// The systems Specular knows out of the box. Disc images for PS1 are listed by their .cue sheet,
 /// .chd, .pbp or .m3u; a .bin is only a track of a .cue; GameCube games by their package (see
 /// `TESSERACT`). None is teal, the default accent, so the change to a system's colour shows (see
-/// docs/look-and-motion.md); with eight systems and seven other colours, the GameCube shares the
-/// Super Nintendo's.
+/// docs/look-and-motion.md); with nine systems and seven other colours, the GameCube shares the
+/// Super Nintendo's, and the DS the Mega Drive's.
 pub fn builtin_systems() -> Vec<SystemDecl> {
     vec![
         SystemDecl { id: "gb", name: "Game Boy", tint: "lime", extensions: &["gb"], libretro_id: "game_boy", libretro_name: "Nintendo - Game Boy",
@@ -267,6 +320,8 @@ pub fn builtin_systems() -> Vec<SystemDecl> {
             screen: (160, 144), game_db: include_str!("../../../../data/db/gbc.tsv"), cores: vec![MGBA], header_code: None, disc_serial: None, dump_header: 0 },
         SystemDecl { id: "gba", name: "Game Boy Advance", tint: "indigo", extensions: &["gba"], libretro_id: "game_boy_advance", libretro_name: "Nintendo - Game Boy Advance",
             screen: (240, 160), game_db: include_str!("../../../../data/db/gba.tsv"), cores: vec![MGBA], header_code: Some((0xac, 4)), disc_serial: None, dump_header: 0 },
+        SystemDecl { id: "nds", name: "Nintendo DS", tint: "sky", extensions: &["nds"], libretro_id: "nintendo_ds", libretro_name: "Nintendo - Nintendo DS",
+            screen: (256, 192), game_db: include_str!("../../../../data/db/nds.tsv"), cores: vec![MELONDS_DS], header_code: Some((0x0c, 4)), disc_serial: None, dump_header: 0 },
         SystemDecl { id: "nes", name: "NES", tint: "coral", extensions: &["nes", "fds"], libretro_id: "nes", libretro_name: "Nintendo - Nintendo Entertainment System",
             screen: (256, 240), game_db: include_str!("../../../../data/db/nes.tsv"), cores: vec![NESTOPIA], header_code: None, disc_serial: None, dump_header: 0 },
         SystemDecl { id: "snes", name: "Super Nintendo", tint: "violet", extensions: &["sfc", "smc"], libretro_id: "super_nes", libretro_name: "Nintendo - Super Nintendo Entertainment System",

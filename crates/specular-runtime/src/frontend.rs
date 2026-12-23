@@ -13,6 +13,7 @@ use specular_core::rumble::RumbleLine;
 
 use crate::FrameSlot;
 use crate::core::*;
+use crate::select_start::SelectStart;
 use crate::options::{self, Options};
 
 /// What the callbacks work with.
@@ -24,6 +25,8 @@ pub struct Frontend {
     /// Samples made by the core during the current `retro_run`.
     pub samples: Vec<[i16; 2]>,
     pub options: Options,
+    /// The folders the core is told of. For an empty one (as when a core is loaded only for its
+    /// options), it is told there is none.
     pub system_dir: CString,
     pub save_dir: CString,
     /// Set when the core makes the `ENV_SAVE_RAM_WRITTEN` call; the game's thread clears it after
@@ -46,6 +49,10 @@ pub struct Frontend {
     /// The device's analog sticks, and their positions as read at the frame's input poll.
     pub sticks: Option<Box<dyn Sticks>>,
     pub stick_positions: [i16; 4],
+    /// See `LaunchSpec::select_start`.
+    pub select_start: Option<SelectStart>,
+    /// With `select_start`, the buttons the game gets this frame, worked out at its input poll.
+    pub polled: u16,
 }
 
 impl Frontend {
@@ -62,7 +69,7 @@ impl Default for Frontend {
             buttons: Arc::default(), frames: Arc::default(), on_frame: Box::new(|| {}),
             pixel_format: PIXEL_0RGB1555, // libretro's default
             samples: Vec::new(), options: Options::default(), system_dir: CString::default(), save_dir: CString::default(),
-            save_ram_written: false, bios_halted: false, refused: HashSet::new(), rumble: None, motors: Motors::STILL, paused: false, disks: None, sticks: None, stick_positions: [0; 4],
+            save_ram_written: false, bios_halted: false, refused: HashSet::new(), rumble: None, motors: Motors::STILL, paused: false, disks: None, sticks: None, stick_positions: [0; 4], select_start: None, polled: 0,
         }
     }
 }
@@ -114,8 +121,8 @@ impl Frontend {
                     if ok { self.pixel_format = format; }
                     ok
                 }
-                ENV_GET_SYSTEM_DIRECTORY => { *(data as *mut *const c_char) = self.system_dir.as_ptr(); true }
-                ENV_GET_SAVE_DIRECTORY => { *(data as *mut *const c_char) = self.save_dir.as_ptr(); true }
+                ENV_GET_SYSTEM_DIRECTORY if !self.system_dir.is_empty() => { *(data as *mut *const c_char) = self.system_dir.as_ptr(); true }
+                ENV_GET_SAVE_DIRECTORY if !self.save_dir.is_empty() => { *(data as *mut *const c_char) = self.save_dir.as_ptr(); true }
                 ENV_GET_CAN_DUPE => { *(data as *mut bool) = true; true }
                 ENV_GET_LANGUAGE => { *(data as *mut c_uint) = 0; true } // English
                 // Version 2 of the core options interface, the newest: its options have categories
@@ -236,10 +243,13 @@ unsafe extern "C" fn set_rumble_state(port: c_uint, effect: c_uint, strength: u1
     }).unwrap_or(false)
 }
 
-/// Buttons are read when the core asks (`input_state`), so as late as possible; the sticks once a
-/// frame, here.
+/// Buttons are read when the core asks (`input_state`), so as late as possible; the sticks, and
+/// the buttons with `Frontend::select_start` (which counts frames), once a frame, here.
 unsafe extern "C" fn input_poll() {
-    with(|f| if let Some(s) = f.sticks.as_mut() { f.stick_positions = s.read(); });
+    with(|f| {
+        if let Some(s) = f.sticks.as_mut() { f.stick_positions = s.read(); }
+        if let Some(s) = f.select_start.as_mut() { f.polled = s.frame(f.buttons.load(Relaxed)); }
+    });
 }
 
 unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id: c_uint) -> i16 {
@@ -250,7 +260,7 @@ unsafe extern "C" fn input_state(port: c_uint, device: c_uint, index: c_uint, id
         return with(|f| f.stick_positions[(index * 2 + id) as usize]).unwrap_or(0);
     }
     if device != DEVICE_JOYPAD { return 0; }
-    let bits = with(|f| f.buttons.load(Relaxed)).unwrap_or(0);
+    let bits = with(|f| if f.select_start.is_some() { f.polled } else { f.buttons.load(Relaxed) }).unwrap_or(0);
     match id {
         DEVICE_ID_JOYPAD_MASK => bits as i16,
         id if id < 16 => ((bits >> id) & 1) as i16,

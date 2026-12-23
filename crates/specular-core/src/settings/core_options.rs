@@ -146,10 +146,14 @@ fn decl(core: &'static CoreDecl, list: &'static CoreOptions, o: &'static CoreOpt
 
 /// Phrases in cores' texts that describe RetroArch, with what they mean in Specular, whose BIOS
 /// folder (libretro's "system directory") is bios/ on the SD card.
+/// Replaced in this order: a phrase comes before any it contains.
 const RETROARCH_PHRASES: &[(&str, &str)] = &[
     ("in RetroArch's system directory", "in bios/ on the SD card"),
     ("in the RetroArch System/BIOS directory", "in bios/ on the SD card"),
     ("the 'swanstation/textures' folder inside the frontend's system directory", "bios/swanstation/textures/ on the SD card"),
+    ("inside the frontend's system directory", "in bios/ on the SD card"),
+    ("within the frontend's system directory", "in bios/ on the SD card"),
+    ("in the system directory", "in bios/ on the SD card"),
 ];
 
 /// A core's info text, its mentions of RetroArch's folders pointing to Specular's instead

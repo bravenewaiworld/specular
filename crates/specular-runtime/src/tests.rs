@@ -47,7 +47,7 @@ fn runs_a_gba_game_with_frames_sound_saves_and_states() {
     let (count, sound) = (Arc::new(Mutex::new(0usize)), Arc::new(Mutex::new(0usize)));
     let c = count.clone();
     let session = Session::start(
-        LaunchSpec { core, rom, save: save.clone(), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+        LaunchSpec { core, rom, save: save.clone(), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         Outputs { sound: Some(Box::new(Count(sound.clone()))), frames: frames.clone(), on_frame: Box::new(move || *c.lock().unwrap() += 1), ..outputs() },
     ).unwrap();
     assert_eq!((session.info().width, session.info().height), (240, 160));
@@ -95,7 +95,7 @@ fn the_frame_shown_last_is_kept_until_taken() {
 fn a_missing_core_or_rom_is_an_error() {
     let _turn = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
-    let spec = |core: PathBuf| LaunchSpec { core, rom: dir.path().join("none.gba"), save: dir.path().join("x.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None };
+    let spec = |core: PathBuf| LaunchSpec { core, rom: dir.path().join("none.gba"), save: dir.path().join("x.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None };
     assert!(matches!(Session::start(spec(dir.path().join("none.so")), outputs()), Err(StartError::Core(_))));
     if let Some(core) = mgba() { assert!(matches!(Session::start(spec(core), outputs()), Err(StartError::Game(e)) if e.contains("none.gba"))); }
 }
@@ -121,7 +121,7 @@ fn the_battery_save_is_written_once_the_game_writes_it_and_the_game_resumes_from
                                     0xe5c0_1000 /* strb r1, [r0] */, 0xeaff_fffe /* b . */])).unwrap();
     let (save, autosave) = (dir.path().join("writes.srm"), dir.path().join(".states/writes.autosave"));
     let spec = || LaunchSpec { core: core.clone(), rom: rom_path.clone(), save: save.clone(), autosave: Some(autosave.clone()), autosave_when: Autosave::Every10s,
-                               system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None };
+                               system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None };
     let saves = Arc::new(Mutex::new(0usize));
     let out = || {
         let saves = saves.clone();
@@ -156,7 +156,7 @@ fn a_state_keeps_the_bios_it_was_made_on_through_resumes_and_loads() {
     let (autosave, slot) = (dir.path().join(".states/loop.autosave"), dir.path().join(".states/loop.state1"));
     let spec = |bios: &str| LaunchSpec { core: core.clone(), rom: rom_path.clone(), save: dir.path().join("loop.srm"), autosave: Some(autosave.clone()),
         autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None,
-        states_restore_save: false, record: None, bios: Some(bios.into()) };
+        select_start: None, states_restore_save: false, record: None, bios: Some(bios.into()) };
     assert_eq!(state_bios(&autosave), None); // no file
     let session = Session::start(spec("OpenBIOS"), outputs()).unwrap();
     session.save_state(&slot).unwrap();
@@ -196,7 +196,7 @@ fn the_games_rumble_stops_while_it_is_paused_and_when_it_ends() {
     let line = RumbleLine::default();
     line.set_level(specular_core::settings::builtin::RUMBLE_MAX as u8);
     let session = Session::start(
-        LaunchSpec { core, rom: rom_path, save: dir.path().join("rumbles.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+        LaunchSpec { core, rom: rom_path, save: dir.path().join("rumbles.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         Outputs { rumble: Some(line.clone()), ..outputs() },
     ).unwrap();
     let full = Motors { strong: 0xffff, weak: 0xffff };
@@ -239,7 +239,7 @@ fn a_zipped_game_is_unzipped_into_memory_and_its_launch_recorded_while_it_runs()
     let game = specular_core::library::Game { system: "gba", path: "game.zip".into(), title: "Game".into(), sort_key: String::new() };
     let record = LaunchRecord::new("mGBA", &core, &game);
     let spec = |rom: PathBuf| LaunchSpec { core: core.clone(), rom, save: dir.path().join("game.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(),
-                                           options: vec![], option_list: None, rom_by_path: true, controller: None, states_restore_save: false, record: Some((record_path.clone(), record.clone())), bios: None };
+                                           options: vec![], option_list: None, rom_by_path: true, controller: None, select_start: None, states_restore_save: false, record: Some((record_path.clone(), record.clone())), bios: None };
     let write = |name: &str, data: &[u8]| { let p = dir.path().join(name); std::fs::write(&p, data).unwrap(); p };
     // mGBA is given the unzipped ROM's path, which has no extension: it tells a GBA ROM by its contents.
     let game = write("game.zip", &zip(&[("readme.txt", b"hello"), ("game.gba", &rom(&[0xeaff_fffe /* b . */]))]));
@@ -276,7 +276,7 @@ fn abandoning_writes_nothing_and_saves_that_fail_are_reported() {
     // Saves go under a file, where no folder can be made.
     std::fs::write(dir.path().join("file"), b"").unwrap();
     let spec = |saves: &Path| LaunchSpec { core: core.clone(), rom: rom_path.clone(), save: saves.join("game.srm"), autosave: Some(saves.join("game.autosave")), autosave_when: Autosave::Every10s,
-                                           system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None };
+                                           system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None };
     let failed = Arc::new(Mutex::new(0));
     let out = || {
         let f = failed.clone();
@@ -356,7 +356,7 @@ fn the_cpu_minimum_rises_after_two_missed_refreshes_and_is_the_default_while_pau
     let set = Arc::new(Mutex::new(Vec::new()));
     let s = set.clone();
     let session = Session::start(
-        LaunchSpec { core, rom: rom_path, save: dir.path().join("loop.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+        LaunchSpec { core, rom: rom_path, save: dir.path().join("loop.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         Outputs { vsync: Some(Box::new(Refreshes { waits: 0, late: &[30, 32] })), cpu_min: CpuMin::new(vec![1800, 2000], Some(1800)),
                   set_cpu_min: Box::new(move |mhz| s.lock().unwrap().push(mhz)), ..outputs() },
     ).unwrap();
@@ -381,7 +381,7 @@ fn the_sound_moves_to_a_new_output_between_frames() {
     std::fs::write(&rom_path, rom(&[0xeaff_fffe /* b . */])).unwrap();
     let (first, second) = (Arc::new(Mutex::new(0usize)), Arc::new(Mutex::new(0usize)));
     let session = Session::start(
-        LaunchSpec { core, rom: rom_path, save: dir.path().join("loop.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+        LaunchSpec { core, rom: rom_path, save: dir.path().join("loop.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         Outputs { sound: Some(Box::new(Count(first.clone()))), ..outputs() },
     ).unwrap();
     std::thread::sleep(Duration::from_millis(200)); // frames reach the first output
@@ -437,7 +437,7 @@ fn runs_an_nes_game_with_frames_sound_and_its_battery_save() {
     let sound = Arc::new(Mutex::new(0usize));
     let session = Session::start(
         LaunchSpec { core, rom, save: save.clone(), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(),
-                     options: vec![("nestopia_blargg_ntsc_filter".into(), "disabled".into())], option_list: None, rom_by_path: false, controller: None, states_restore_save: true, record: None, bios: None },
+                     options: vec![("nestopia_blargg_ntsc_filter".into(), "disabled".into())], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: true, record: None, bios: None },
         Outputs { sound: Some(Box::new(Count(sound.clone()))), frames: frames.clone(), ..outputs() },
     ).unwrap();
     std::thread::sleep(Duration::from_millis(300));
@@ -482,7 +482,7 @@ fn runs_a_ps1_game_without_a_bios() {
     let session = Session::start(
         LaunchSpec { core, rom, save: save.clone(), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().join("bios"),
                      options: vec![("swanstation_GPU_Renderer".into(), "Software".into())], option_list: None, rom_by_path: false,
-                     controller: swanstation_pad(), states_restore_save: true, record: None, bios: None },
+                     controller: swanstation_pad(), select_start: None, states_restore_save: true, record: None, bios: None },
         Outputs { frames: frames.clone(), ..outputs() },
     ).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
@@ -571,7 +571,7 @@ fn a_ps1_game_that_openbios_halts_says_so_and_loses_its_autosave() {
     let (halted, halt) = mpsc::channel();
     let session = Session::start(
         LaunchSpec { core, rom, save: dir.path().join("Halts.srm"), autosave: Some(autosave.clone()), autosave_when: Autosave::Every10s, system_dir: dir.path().join("bios"),
-                     options: vec![("swanstation_GPU_Renderer".into(), "Software".into())], option_list: None, rom_by_path: false, controller: None, states_restore_save: true, record: None, bios: None },
+                     options: vec![("swanstation_GPU_Renderer".into(), "Software".into())], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: true, record: None, bios: None },
         Outputs { on_bios_halt: Box::new(move || { let _ = halted.send(()); }), ..outputs() },
     ).unwrap();
     halt.recv_timeout(Duration::from_secs(20)).expect("OpenBIOS halted the game");
@@ -588,7 +588,7 @@ fn a_newer_battery_save_is_kept(core: PathBuf, rom_name: &str, rom: Vec<u8>, opt
     std::fs::write(&rom_path, rom).unwrap();
     let (save, state, newer) = (dir.path().join("game.srm"), dir.path().join("game.state1"), dir.path().join("game.newer.srm"));
     let spec = || LaunchSpec { core: core.clone(), rom: rom_path.clone(), save: save.clone(), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(),
-        options: options.iter().map(|&(k, v)| (k.into(), v.into())).collect(), option_list: None, rom_by_path: false, controller: None, states_restore_save: true, record: None, bios: None };
+        options: options.iter().map(|&(k, v)| (k.into(), v.into())).collect(), option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: true, record: None, bios: None };
     let run = |load: Option<&Path>, save_to: Option<&Path>| {
         let session = Session::start(spec(), outputs()).unwrap();
         std::thread::sleep(Duration::from_millis(200));
@@ -627,6 +627,97 @@ fn swanstation_states_restore_the_memory_card_and_a_newer_one_is_kept() {
     let _turn = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
     let Some(core) = core("swanstation") else { eprintln!("skipped: no host SwanStation build"); return };
     a_newer_battery_save_is_kept(core, "loop.exe", ps1_exe(), &[("swanstation_GPU_Renderer", "Software")]);
+}
+
+/// A DS ROM whose top screen is red and bottom screen blue; the top one turns green for good once
+/// the game sees Start. Its code isn't in melonDS's game list, so it gets the usual 8 KiB save.
+fn nds_rom() -> Vec<u8> {
+    let arm9: &[u32] = &[
+        // Both screens on (the top one drawn by the main engine), and each one's backdrop colour.
+        0xe3a0_0301, // mov r0, #67108864
+        0xe3a0_1801, // mov r1, #65536
+        0xe580_1000, // str r1, [r0]
+        0xe280_2a01, // add r2, r0, #4096
+        0xe582_1000, // str r1, [r2]
+        0xe3a0_3c82, // mov r3, #33280
+        0xe383_300f, // orr r3, r3, #15
+        0xe280_4c03, // add r4, r0, #768
+        0xe1c4_30b4, // strh r3, [r4, #4]
+        0xe3a0_5405, // mov r5, #83886080
+        0xe3a0_601f, // mov r6, #31
+        0xe1c5_60b0, // strh r6, [r5]
+        0xe285_7b01, // add r7, r5, #1024
+        0xe3a0_6b1f, // mov r6, #31744
+        0xe1c7_60b0, // strh r6, [r7]
+        0xe280_8c01, // add r8, r0, #256
+        0xe1d8_93b0, // ldrh r9, [r8, #48]
+        0xe319_0008, // tst r9, #8
+        0x03a0_6e3e, // moveq r6, #992
+        0x01c5_60b0, // strheq r6, [r5]
+        0xeaff_fffa, // b 40
+    ];
+    let mut rom = vec![0u8; 0x10000];
+    rom[..0x10].copy_from_slice(b"SPECULAR\0\0\0\0ZZZZ");
+    // Each processor's code: its place in the ROM (past the encrypted area at 0x4000), its entry
+    // point, where it is loaded, and its size.
+    for (at, v) in [(0x20, 0x8000u32), (0x24, 0x0200_0020), (0x28, 0x0200_0000), (0x2c, 0x200),
+                    (0x30, 0x9000), (0x34, 0x0238_0000), (0x38, 0x0238_0000), (0x3c, 0x200), (0x84, 0x4000)] {
+        rom[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    rom[0x8000..0x8004].copy_from_slice(&0xe7ff_deffu32.to_le_bytes()); // marks the ROM as decrypted
+    rom[0x15c..0x15e].copy_from_slice(&0xcf56u16.to_le_bytes()); // the logo's checksum, which the core checks
+    for (i, c) in arm9.iter().enumerate() { rom[0x8020 + i * 4..][..4].copy_from_slice(&c.to_le_bytes()); }
+    rom[0x9000..0x9004].copy_from_slice(&0xeaff_fffeu32.to_le_bytes()); // b .
+    rom
+}
+
+/// melonDS DS as Specular runs it.
+fn melonds_ds() -> &'static specular_core::library::CoreDecl {
+    specular_core::library::cores(&specular_core::library::builtin_systems()).into_iter().find(|c| c.id() == "melondsds").unwrap()
+}
+
+#[test]
+fn a_ds_game_shows_one_screen_at_a_time_and_select_and_start_together_switch_them() {
+    let _turn = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(core) = core("melondsds") else { eprintln!("skipped: no host melonDS DS build"); return };
+    let dir = tempfile::tempdir().unwrap();
+    let rom = dir.path().join("screens.nds");
+    std::fs::write(&rom, nds_rom()).unwrap();
+    let (decl, frames) = (melonds_ds(), Arc::new(FrameSlot::default()));
+    let session = Session::start(
+        LaunchSpec { core, rom, save: dir.path().join("screens.srm"), autosave: None, autosave_when: Autosave::AtPauses, system_dir: dir.path().into(),
+                     options: decl.defaults.iter().map(|&(k, v)| (k.into(), v.into())).collect(), option_list: None, rom_by_path: decl.rom_by_path, controller: None,
+                     select_start: decl.select_start.map(|a| a.button), states_restore_save: true, record: None, bios: None },
+        Outputs { frames: frames.clone(), ..outputs() },
+    ).unwrap();
+    assert_eq!((session.info().width, session.info().height), (256, 192));
+    // Holds `buttons` for long enough that the game gets them, then gives the picture after.
+    let press = |buttons: &[Button]| {
+        session.set_buttons(buttons.iter().filter_map(|&b| joypad_bit(b)).sum());
+        std::thread::sleep(Duration::from_millis(150));
+        session.set_buttons(0);
+        std::thread::sleep(Duration::from_millis(150));
+        let f = frames.take().expect("a frame");
+        assert_eq!((f.width, f.height), (256, 192));
+        let c = f.rgba[..3].to_vec();
+        assert!(f.rgba.chunks(4).all(|p| p[..3] == c), "one screen, all of one colour");
+        c.iter().map(|&c| c > 200).collect::<Vec<_>>()
+    };
+    let (red, green, blue) = ([true, false, false], [false, true, false], [false, false, true]);
+    let both = [Button::Select, Button::Start];
+    assert_eq!(press(&[]), red);
+    assert_eq!(press(&both), blue);
+    assert_eq!(press(&both), red, "back to the top screen, and the game never saw Start");
+    assert_eq!(press(&[Button::R2]), red, "nothing touches the touch screen or shows a cursor");
+    assert_eq!(press(&[Button::Start]), green, "Start alone reaches the game");
+    session.quit().unwrap();
+}
+
+#[test]
+fn melonds_ds_states_restore_the_battery_save_and_a_newer_one_is_kept() {
+    let _turn = ONE_GAME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(core) = core("melondsds") else { eprintln!("skipped: no host melonDS DS build"); return };
+    a_newer_battery_save_is_kept(core, "loop.nds", nds_rom(), melonds_ds().defaults);
 }
 
 #[test]
@@ -690,7 +781,7 @@ fn options_changed_mid_game_reach_the_core() {
     let list: &'static CoreOptions = Box::leak(Box::new(declared_options(&core).unwrap()));
     let session = Session::start(
         LaunchSpec { core, rom: rom_path, save: dir.path().join("red.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(),
-                     options: vec![], option_list: Some(list), rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+                     options: vec![], option_list: Some(list), rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         Outputs { frames: frames.clone(), ..outputs() },
     ).unwrap();
     // The colour of the middle of the newest frame, after a few more.
@@ -747,7 +838,7 @@ fn a_core_added_to_the_card_plays_and_its_options_are_learned_from_its_first_gam
     std::fs::write(&rom_path, rom(&[0xeaff_fffe /* b . */])).unwrap();
     let session = Session::start(
         LaunchSpec { core: core.user.unwrap().path.clone(), rom: rom_path, save: card.path().join("blank.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: card.path().into(),
-                     options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: core.states_restore_save, record: None, bios: None },
+                     options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: core.states_restore_save, record: None, bios: None },
         outputs(),
     ).unwrap();
     let declared = session.info().options.clone();
@@ -779,7 +870,7 @@ fn a_ps1_game_on_two_discs_changes_disc_and_resumes_on_the_one_it_was_on() {
     let autosave = dir.path().join(".states/Game.autosave");
     let spec = || LaunchSpec { core: core.clone(), rom: rom.clone(), save: dir.path().join("Game.srm"), autosave: Some(autosave.clone()), autosave_when: Autosave::Every10s,
         system_dir: dir.path().join("bios"), options: vec![("swanstation_GPU_Renderer".into(), "Software".into())], option_list: None,
-        rom_by_path: false, controller: swanstation_pad(), states_restore_save: true, record: None, bios: None };
+        rom_by_path: false, controller: swanstation_pad(), select_start: None, states_restore_save: true, record: None, bios: None };
     let on = |disc| Discs { count: 2, current: Some(disc) };
     let session = Session::start(spec(), outputs()).unwrap();
     assert_eq!(session.discs(), on(0));
@@ -850,7 +941,7 @@ fn a_zipped_famicom_disk_system_game_is_given_to_nestopia_by_its_extension() {
     let frames = Arc::new(FrameSlot::default());
     let session = Session::start(
         LaunchSpec { core, rom, save: dir.path().join("Zelda.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().join("bios"),
-                     options: vec![("nestopia_blargg_ntsc_filter".into(), "disabled".into())], option_list: None, rom_by_path: false, controller: None, states_restore_save: true, record: None, bios: None },
+                     options: vec![("nestopia_blargg_ntsc_filter".into(), "disabled".into())], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: true, record: None, bios: None },
         Outputs { frames: frames.clone(), ..outputs() },
     ).unwrap();
     assert!(!left.exists());
@@ -876,7 +967,7 @@ fn states_made_one_after_another_are_each_the_games_own() {
     let rom_path = dir.path().join("counts.gba");
     std::fs::write(&rom_path, counting_rom()).unwrap();
     let session = Session::start(
-        LaunchSpec { core, rom: rom_path, save: dir.path().join("counts.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None },
+        LaunchSpec { core, rom: rom_path, save: dir.path().join("counts.srm"), autosave: None, autosave_when: Autosave::Every10s, system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None },
         outputs(),
     ).unwrap();
     let state = |n: u32| dir.path().join(format!("counts.state{n}"));
@@ -902,7 +993,7 @@ fn a_game_autosaved_at_pauses_is_autosaved_only_when_told_and_on_quitting() {
     std::fs::write(&rom_path, rom(&[0xeaff_fffe /* b . */])).unwrap();
     let autosave = dir.path().join(".states/loop.autosave");
     let spec = |when| LaunchSpec { core: core.clone(), rom: rom_path.clone(), save: dir.path().join("loop.srm"), autosave: Some(autosave.clone()), autosave_when: when,
-                                   system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, states_restore_save: false, record: None, bios: None };
+                                   system_dir: dir.path().into(), options: vec![], option_list: None, rom_by_path: false, controller: None, select_start: None, states_restore_save: false, record: None, bios: None };
     // A display that is always ready: 10 s of play (about 600 frames) passes in about 6 s, as the
     // frame delay still sleeps for part of each.
     let fast = || Outputs { vsync: Some(Box::new(Instant0)), ..outputs() };

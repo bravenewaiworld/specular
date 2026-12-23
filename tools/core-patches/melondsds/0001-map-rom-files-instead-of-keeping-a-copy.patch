@@ -1,0 +1,100 @@
+diff --git a/src/libretro/core/core.cpp b/src/libretro/core/core.cpp
+index df32f07..8615d2f 100644
+--- a/src/libretro/core/core.cpp
++++ b/src/libretro/core/core.cpp
+@@ -927,15 +927,11 @@ void MelonDsDs::CoreState::InitContent(unsigned type, std::span<const retro_game
+                     throw content_exception("Loaded a save file instead of a ROM, ensure that you opened the right file.");
+                 }
+ 
+-                if (game[0].size == 0) {
+-                    throw content_exception("Loaded an empty file as content, please load a valid Nintendo DS ROM.");
++                // Specular: checked once converted, as content given by its path is mapped then.
++                _ndsInfo.emplace(game[0]);
++                if (_ndsInfo->GetData().empty()) {
++                    throw content_exception("Failed to load the content data: the file is empty or can't be read.");
+                 }
+-
+-                if (game[0].data == nullptr) {
+-                    throw content_exception("Failed to load the content data, the frontend may have a bug.");
+-                }
+-
+-                _ndsInfo = game[0];
+             }
+             break;
+         default:
+diff --git a/src/libretro/retro/info.cpp b/src/libretro/retro/info.cpp
+index c55aa81..b9657fc 100644
+--- a/src/libretro/retro/info.cpp
++++ b/src/libretro/retro/info.cpp
+@@ -17,16 +17,39 @@ Copyright 2023 Jesse Talavera-Greenberg
+ #include "info.hpp"
+ 
+ #include <cstring>
++#include <fcntl.h>
+ #include <libretro.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++void retro::FreeContent::operator()(const std::byte* data) const noexcept {
++    if (mapped)
++        munmap(const_cast<std::byte*>(data), mapped);
++    else
++        delete[] data;
++}
+ 
+ retro::GameInfo::GameInfo(const retro_game_info& info) noexcept :
+     _path(info.path ? info.path : ""),
+-    _data(info.data && info.size ? std::make_unique<std::byte[]>(info.size) : nullptr),
+-    _size(info.size),
++    _size(0),
+     _meta(info.meta ? info.meta : "")
+ {
+-    if (_data) {
+-        memcpy(_data.get(), info.data, info.size);
++    if (info.data && info.size) {
++        auto* copy = new std::byte[info.size];
++        memcpy(copy, info.data, info.size);
++        _size = info.size;
++        _data = {copy, FreeContent{}};
++    }
++    else if (int fd = open(_path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
++        struct stat st {};
++        if (fstat(fd, &st) == 0 && st.st_size > 0) {
++            void* map = mmap(nullptr, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
++            if (map != MAP_FAILED) {
++                _size = st.st_size;
++                _data = {static_cast<const std::byte*>(map), FreeContent{_size}};
++            }
++        }
++        close(fd);
+     }
+ }
+-
+diff --git a/src/libretro/retro/info.hpp b/src/libretro/retro/info.hpp
+index f5e8175..62facf3 100644
+--- a/src/libretro/retro/info.hpp
++++ b/src/libretro/retro/info.hpp
+@@ -28,6 +28,13 @@ struct retro_game_info;
+ 
+ namespace retro {
+ 
++    /// Specular: frees a GameInfo's data: content given only by its path is mapped (read-only),
++    /// not copied into memory.
++    struct FreeContent {
++        size_t mapped = 0; // the mapping's length; 0 for a copy of the frontend's data
++        void operator()(const std::byte* data) const noexcept;
++    };
++
+     class GameInfo {
+     public:
+         GameInfo(const retro_game_info& info) noexcept;
+@@ -39,7 +46,7 @@ namespace retro {
+         std::string_view GetMeta() const noexcept { return _meta; }
+     private:
+         std::string _path;
+-        std::unique_ptr<std::byte[]> _data;
++        std::unique_ptr<const std::byte[], FreeContent> _data;
+         size_t _size;
+         std::string _meta;
+     };

@@ -1,0 +1,13 @@
+diff --git a/src/libretro/config/config.cpp b/src/libretro/config/config.cpp
+index 641ce91..88f12df 100644
+--- a/src/libretro/config/config.cpp
++++ b/src/libretro/config/config.cpp
+@@ -1108,7 +1108,7 @@ bool MelonDsDs::RegisterCoreOptions(CoreConfig& config) noexcept {
+     // TODO: Pass in the LibPCap instance created by NetState
+     // TODO: Create a DynamicOption class, pass in instances of that
+ 
+-#ifdef HAVE_NETWORKING_DIRECT_MODE
++#if 0 // Specular: not listed, so that the options are the same on every machine
+     // holds on to strings used in dynamic options until we finish submitting the options to the frontend
+     // DO NOT move this into a deeper scope, or else the strings that the options point to will be destroyed
+     // ReSharper disable once CppTooWideScope

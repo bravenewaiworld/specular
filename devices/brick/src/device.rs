@@ -37,6 +37,7 @@ impl Device for Brick {
             refresh_hz: 60.2,
             buttons: &[Up, Down, Left, Right, A, B, X, Y, L1, R1, L2, R2, Select, Start, Menu, F1, F2, VolUp, VolDown, Power, Mute],
             labels: &[],
+            menu_chord: false,
             leds: LEDS,
         }
     }

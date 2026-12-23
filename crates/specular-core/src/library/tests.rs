@@ -138,8 +138,9 @@ fn reads_zip_directories() {
 
 #[test]
 fn each_system_has_a_colour_of_its_own_that_isnt_the_default_accent() {
-    // (The GameCube shares the Super Nintendo's: there are more systems than colours.)
-    let tints: Vec<&str> = builtin_systems().iter().filter(|s| s.id != "gc").map(|s| s.tint).collect();
+    // (The GameCube shares the Super Nintendo's, and the DS the Mega Drive's: there are more
+    // systems than colours.)
+    let tints: Vec<&str> = builtin_systems().iter().filter(|s| !["gc", "nds"].contains(&s.id)).map(|s| s.tint).collect();
     for t in &tints { assert!(crate::palette::find(t).is_some(), "{t} isn't in the palette"); }
     assert_eq!(tints.iter().collect::<std::collections::HashSet<_>>().len(), tints.len(), "two systems share a colour: {tints:?}");
     assert!(!tints.contains(&"teal")); // `ACCENT`'s default
@@ -172,6 +173,35 @@ fn a_missing_bios_stops_only_the_games_that_need_one() {
     touch(bios.path(), "DISKSYS.ROM", b""); // FAT names in any case
     assert!(nes.check_bios(fds, ext, bios.path()).is_ok());
     assert!(nes.check_bios(&zipped, ext, bios.path()).is_ok());
+}
+
+#[test]
+fn an_encrypted_ds_game_needs_every_bios_file_and_others_none() {
+    let systems = builtin_systems();
+    let ds = systems.iter().find(|s| s.id == "nds").unwrap().cores[0];
+    let dir = tempfile::tempdir().unwrap();
+    // The game's code, where its ARM9 program is, and that program's first word.
+    let rom = |name: &str, code: &[u8; 4], arm9: u32, first: u32| {
+        let mut rom = vec![0u8; 0x9000];
+        rom[0x0c..0x10].copy_from_slice(code);
+        rom[0x20..0x24].copy_from_slice(&arm9.to_le_bytes());
+        rom[arm9 as usize..][..4].copy_from_slice(&first.to_le_bytes());
+        touch(dir.path(), name, &rom);
+        dir.path().join(name)
+    };
+    let bios = dir.path().join("bios");
+    let check = |rom: &Path| ds.check_bios(rom, &["nds"], &bios);
+    let encrypted = rom("encrypted.nds", b"ADAE", 0x4000, 0x1234_5678);
+    assert!(check(&rom("decrypted.nds", b"ADAE", 0x4000, 0xe7ff_deff)).is_ok());
+    assert!(check(&rom("homebrew.nds", b"####", 0x4000, 0x1234_5678)).is_ok());
+    assert!(check(&rom("old homebrew.nds", b"ADAE", 0x200, 0x1234_5678)).is_ok());
+    assert_eq!(check(&encrypted).unwrap_err(), "This game needs all of bios7.bin, bios9.bin, firmware.bin in bios/ on the SD card, as its file is encrypted.");
+    touch(&bios, "BIOS7.BIN", b"");
+    touch(&bios, "bios9.bin", b"");
+    assert!(check(&encrypted).is_err());
+    assert_eq!(ds.starts_on(&encrypted, &["nds"], &bios), Some("FreeBIOS"));
+    touch(&bios, "firmware.bin", b"");
+    assert!(check(&encrypted).is_ok());
 }
 
 #[test]

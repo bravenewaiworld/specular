@@ -29,7 +29,7 @@ use specular_core::app::{App, BiosChange, Credit, Credits, Effect, InputTarget, 
 use specular_core::device::{Accent, Audio, Device, DeviceProfile, Hardware, Motors, Output, Rgb, Rumble, SshCmd};
 use specular_core::effects::{self, Effects, Event};
 use specular_core::rumble::RumbleLine;
-use specular_core::library::{self, Game, Roms, SystemDecl, user_cores};
+use specular_core::library::{self, CoreAction, Game, Roms, SystemDecl, user_cores};
 use specular_core::input::{Button, ButtonEvent};
 use specular_core::launch::{self, LaunchRecord};
 use specular_core::list;
@@ -1384,9 +1384,10 @@ impl Runner {
             let (gw, gh) = system.as_ref().map_or((0, 0), |s| s.screen);
             w.set_game_width(gw as i32);
             w.set_game_height(gh as i32);
-            let menu = self.badges([(Button::Menu, "Game menu".to_string())].iter()).pop().unwrap_or_default();
+            let mut hints = self.badges([(Button::Menu, "Game menu".to_string())].iter());
+            hints.extend(self.app.borrow().playing_core().and_then(|c| c.select_start).and_then(|a| self.action_hint(a)));
             w.set_splash(self.app.borrow().splash().map(|s| SplashText {
-                core: s.core.into(), copyright: s.copyright.unwrap_or_default().into(), url: s.url.unwrap_or_default().into(), menu,
+                core: s.core.into(), copyright: s.copyright.unwrap_or_default().into(), url: s.url.unwrap_or_default().into(), hints: slint::ModelRc::new(slint::VecModel::from(hints)),
             }).unwrap_or_default());
             w.set_game_revealed(false);
         }
@@ -1772,6 +1773,13 @@ impl Runner {
         out
     }
 
+    /// The hint for what Select and Start do together in a core's games (`CoreDecl::select_start`):
+    /// where they are the Menu button, for the action's own button, if the device has it.
+    fn action_hint(&self, action: CoreAction) -> Option<Hint> {
+        if self.profile.menu_chord { return self.badges([(action.button, action.label.to_string())].iter()).pop(); }
+        Some(Hint { button: "SELECT+START".into(), label: action.label.into() })
+    }
+
     /// Shows the time, and wakes again at the start of the next minute (not every second).
     /// Also gives the app a reading of the clock each minute, which starts its idle count (for
     /// "Sleep after") after startup, waking and the end of a game.
@@ -1898,16 +1906,17 @@ fn key_button(text: &str) -> Option<Button> {
 }
 
 /// For development and visual checks: `SPECULAR_SCRIPT="down,down,a"` presses those buttons (by
-/// the names in `KEYS`) 400 ms apart (or `SPECULAR_SCRIPT_MS`), the first after two steps, each
-/// held for 50 ms (so a game sees it: games read buttons once a frame), then, one step after the
-/// last, saves the window as raw RGBA to `SPECULAR_SNAPSHOT` (default /tmp/specular.rgba) and
-/// quits. `down:3000` holds the button for 3000 ms instead (it repeats as if held), and the next
-/// press comes at the first step after it is released. Unknown names and unreadable times are
-/// skipped.
+/// the names in `KEYS`, `select+start` pressing both together) 400 ms apart (or
+/// `SPECULAR_SCRIPT_MS`), the first after two steps, each held for 50 ms (so a game sees it:
+/// games read buttons once a frame), then, one step after the last, saves the window as raw
+/// RGBA to `SPECULAR_SNAPSHOT` (default /tmp/specular.rgba) and quits. `down:3000` holds the
+/// button for 3000 ms instead (it repeats as if held), and the next press comes at the first
+/// step after it is released. Unknown names and unreadable times are skipped.
 fn script(window: &AppWindow, names: &str) -> slint::Timer {
-    let mut steps: Vec<(Button, u64)> = names.split(',').filter_map(|n| {
+    let mut steps: Vec<(Vec<Button>, u64)> = names.split(',').filter_map(|n| {
         let (n, hold) = n.trim().split_once(':').unwrap_or((n.trim(), "50"));
-        Some((KEYS.iter().find(|(_, _, name)| *name == n)?.1, hold.parse().ok()?))
+        let buttons = n.split('+').map(|n| Some(KEYS.iter().find(|(_, _, name)| *name == n)?.1)).collect::<Option<_>>()?;
+        Some((buttons, hold.parse().ok()?))
     }).collect();
     steps.reverse();
     let weak = window.as_weak();
@@ -1919,9 +1928,10 @@ fn script(window: &AppWindow, names: &str) -> slint::Timer {
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(step), move || {
         if !started { started = true; return; } // let the scan and the first frames finish
         if holding > 0 { holding -= 1; return; }
-        if let Some((button, hold)) = steps.pop() {
-            post(Msg::Button(ButtonEvent { button, pressed: true, time: now(), stick: false }));
-            slint::Timer::single_shot(Duration::from_millis(hold), move || post(Msg::Button(ButtonEvent { button, pressed: false, time: now(), stick: false })));
+        if let Some((buttons, hold)) = steps.pop() {
+            let send = move |pressed| for &button in &buttons { post(Msg::Button(ButtonEvent { button, pressed, time: now(), stick: false })); };
+            send(true);
+            slint::Timer::single_shot(Duration::from_millis(hold), move || send(false));
             holding = hold / step;
             return;
         }

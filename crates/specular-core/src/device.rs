@@ -27,6 +27,9 @@ pub struct DeviceProfile {
     /// What hints call a button where the device differs from the usual name (e.g. Menu as
     /// "SELECT+START" on a device without a Menu button).
     pub labels: &'static [(Button, &'static str)],
+    /// Whether Select and Start held together are its Menu button, so games can't use the two
+    /// together (`CoreDecl::select_start`).
+    pub menu_chord: bool,
     /// The device's RGB LEDs in chain order, with the accent each one shows (empty for none).
     pub leds: &'static [Accent],
 }

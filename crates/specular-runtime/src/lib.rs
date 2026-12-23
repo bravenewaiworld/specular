@@ -19,6 +19,7 @@ mod frontend;
 pub mod native;
 mod log;
 mod options;
+mod select_start;
 mod sound;
 mod unzip;
 
@@ -42,6 +43,7 @@ use specular_core::settings::core_options::CoreOptions;
 use crate::core::{Core, DiskControl};
 use crate::discs::Disc;
 use crate::frontend::Frontend;
+use crate::select_start::SelectStart;
 
 /// What to run.
 pub struct LaunchSpec {
@@ -77,6 +79,10 @@ pub struct LaunchSpec {
     /// The libretro device to plug into player 1's port (`retro_set_controller_port_device`;
     /// `CoreDecl::controller` in specular-core); None leaves the core's default.
     pub controller: Option<std::ffi::c_uint>,
+    /// A button the game gets while Select and Start are held together, in place of the two; either
+    /// one alone then reaches it a few frames late (see the `select_start` module). None: they are
+    /// buttons like any others.
+    pub select_start: Option<Button>,
     /// The launch record, and where to keep it (see `specular_core::launch`): written on the
     /// game's thread before the core is loaded, removed once the game has ended (or failed to
     /// start) and its core is unloaded. Since only one game runs at a time (`Session::start`), one
@@ -629,7 +635,8 @@ impl Game {
         };
         let rom_data = rom.as_ref().map_or(&[][..], |m| m.bytes());
         frontend::install(Some(Frontend {
-            buttons, frames, on_frame, options: options::Options::new(spec.options.clone()), system_dir, save_dir, rumble, sticks, ..Frontend::default()
+            buttons, frames, on_frame, options: options::Options::new(spec.options.clone()), system_dir, save_dir, rumble, sticks,
+            select_start: spec.select_start.and_then(SelectStart::new), ..Frontend::default()
         }));
         frontend::connect(&core);
         unsafe { (core.init)() };

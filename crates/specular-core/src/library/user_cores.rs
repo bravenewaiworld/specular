@@ -216,7 +216,7 @@ fn decl(id: &str, path: PathBuf, made: &Made, systems: Vec<&'static str>) -> &'s
         // Lower case, as `CoreDecl::check_bios` compares names with those in `bios/` in lower case;
         // a path into a folder is looked for as it is.
         .map(|f| leak(if f.contains('/') { f.to_string() } else { f.to_lowercase() }))
-        .map(|f| Bios { games, extensions: &[], files: Box::leak(Box::new([f])), fallback: None })
+        .map(|f| Bios { games, extensions: &[], files: Box::leak(Box::new([f])), all: false, fallback: None, real_only: None })
         .collect();
     let optional_bios = (0..count).filter(|i| info.get(&format!("firmware{i}_opt")) == Some("true"))
         .filter_map(|i| info.get(&format!("firmware{i}_path"))).map(str::to_string).collect();
@@ -225,7 +225,7 @@ fn decl(id: &str, path: PathBuf, made: &Made, systems: Vec<&'static str>) -> &'s
     Box::leak(Box::new(CoreDecl {
         name: leak(name), library: leak(format!("{id}_libretro")),
         options: leak(made.learned.clone().unwrap_or_else(|| r#"{"options":[]}"#.into())),
-        defaults: &[], rom_by_path: false, controller: None,
+        defaults: &[], rom_by_path: false, controller: None, select_start: None,
         // Assumed: Specular can't tell whether its states hold the save memory, and assuming they do
         // keeps a newer battery save rather than letting a state roll it back.
         states_restore_save: true, cpu_start: None, autosave: super::Autosave::Every10s,
